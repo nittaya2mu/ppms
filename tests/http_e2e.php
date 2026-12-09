@@ -426,5 +426,19 @@ $admin->post('/admin/settings/rubric', ['min_reports' => '3', 'max_reports' => '
 $admin->ok('admin saves progress rubric');
 check($q("SELECT setting_value FROM system_settings WHERE setting_key = 'progress.max_reports'") === '6', 'progress settings saved');
 
+echo "== Admin creates a group\n";
+$admin->get('/groups');
+check(str_contains($admin->body, 'สร้างกลุ่มโครงงานให้นิสิต'), 'admin sees create-group form');
+$admin->post('/admin/groups', ['group_name' => 'กลุ่มที่ผู้ดูแลสร้าง', 'leader_code' => '6510000003', 'member_codes' => ['9999999999', ''], 'advisor_id' => '102']);
+check(str_contains($admin->body, 'ไม่พบรหัสนิสิต 9999999999'), 'unknown student code reported');
+$admin->post('/admin/groups', ['group_name' => 'กลุ่มที่ผู้ดูแลสร้าง', 'leader_code' => '6510000003', 'member_codes' => ['6510000004', ''], 'advisor_id' => '102']);
+$admin->ok('admin creates group with advisor');
+$ag = (int) $q("SELECT id FROM project_groups WHERE group_name = 'กลุ่มที่ผู้ดูแลสร้าง'");
+check($q('SELECT status FROM project_groups WHERE id = ?', [$ag]) === 'active', 'admin-created group is active');
+$s3 = login($base, 'student3');
+$s3->get('/groups');
+$s3->ok('student sees admin-created group');
+check(str_contains($s3->body, 'กลุ่มที่ผู้ดูแลสร้าง'), 'group shown to its leader');
+
 echo "\n$pass passed, $fail failed\n";
 exit($fail > 0 ? 1 : 0);

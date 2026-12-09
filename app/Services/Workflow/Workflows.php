@@ -13,7 +13,7 @@ final class Workflows
     public static function group(): StateMachine
     {
         return new StateMachine('group', ['draft', 'submitted', 'verified', 'active', 'inactive'], [
-            'submit'     => ['from' => ['draft'],                         'to' => 'submitted', 'roles' => ['leader']],
+            'submit'     => ['from' => ['draft'],                         'to' => 'submitted', 'roles' => ['leader', 'admin']],
             'reject'     => ['from' => ['submitted'],                     'to' => 'draft',     'roles' => ['admin'], 'reason' => true],
             'verify'     => ['from' => ['submitted'],                     'to' => 'verified',  'roles' => ['admin']],
             'activate'   => ['from' => ['verified'],                      'to' => 'active',    'roles' => ['admin', 'system']],

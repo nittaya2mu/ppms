@@ -516,6 +516,28 @@ final class AcceptanceScenarioTest extends DatabaseTestCase
         $this->assertThrows(RuleViolation::class, fn () => GroupService::deleteGroup($g3, self::ADMIN, true, 'ทดสอบ'), 'deleted');
     }
 
+    public function testAdminCreatesGroupForStudents(): void
+    {
+        $g1 = GroupService::create(1, 201, 1, 'ทีมของนิสิตเอง');
+        GroupService::invite($g1, '6510000003', 201);   // pending invitation that the admin group must close
+        $this->assertThrows(RuleViolation::class, fn () => GroupService::adminCreate(1, self::ADMIN, 'ทีม A', '6510000003', [], null), 'Group must');   // too few
+        $this->assertThrows(RuleViolation::class, fn () => GroupService::adminCreate(1, self::ADMIN, 'ทีม A', '6510000003', ['9999999999'], null), 'not found');
+        $this->assertThrows(RuleViolation::class, fn () => GroupService::adminCreate(1, self::ADMIN, 'ทีม A', '6510000003', ['6510000001'], null), 'already');
+        // With an advisor: approved and active at once.
+        $gid = GroupService::adminCreate(1, self::ADMIN, 'ทีมที่ผู้ดูแลสร้าง', '6510000003', ['6510000004', '6510000004'], self::ADVISOR);
+        $this->assertSame('active', $this->db->value('SELECT status FROM project_groups WHERE id = :g', ['g' => $gid]));
+        $this->assertSame(2, count(GroupService::members($gid, false)));
+        $this->assertSame(self::ADVISOR, GroupService::advisorAssigned($gid));
+        $this->assertSame(3, (int) $this->db->value('SELECT s.id FROM project_groups g JOIN students s ON s.id = g.leader_student_id WHERE g.id = :g', ['g' => $gid]));
+        $this->assertSame(0, count(GroupService::invitations(3, 1)));
+        $pid = (int) $this->db->value('SELECT id FROM projects WHERE group_id = :g', ['g' => $gid]);
+        TopicService::saveDraft($pid, $this->topicFields(), 203);
+        TopicService::submit($pid, 203);   // the leader can propose a topic right away
+        // Without an advisor: approved (verified); the students then request one.
+        $g2 = GroupService::adminCreate(1, self::ADMIN, 'ทีมไม่มีที่ปรึกษา', '6510000005', ['6510000006'], null);
+        $this->assertSame('verified', $this->db->value('SELECT status FROM project_groups WHERE id = :g', ['g' => $g2]));
+    }
+
     public function testGroupRules(): void
     {
         $gid = GroupService::create(1, 201, 1, 'ทีม A');

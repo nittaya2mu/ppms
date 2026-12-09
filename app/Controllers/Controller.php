@@ -62,16 +62,16 @@ abstract class Controller
             }
             return $this->redirect($back, $success);
         } catch (RuleViolation $e) {
-            Session::flash('danger', self::ruleMessage($e->rule, $e->getMessage()));
+            Session::flash('danger', self::ruleMessage($e->rule, $e->getMessage(), $e->params));
         } catch (TransitionDenied $e) {
             Session::flash('danger', $e->reasonCode === 'reason_required' ? __('rule.reason_required') : __('rule.transition_denied'));
         }
         return Response::back($request, $back);
     }
 
-    public static function ruleMessage(string $rule, string $fallback): string
+    public static function ruleMessage(string $rule, string $fallback, array $params = []): string
     {
-        $text = __('rule.' . $rule);
+        $text = __('rule.' . $rule, $params);
         return $text === 'rule.' . $rule ? $fallback : $text;
     }
 }

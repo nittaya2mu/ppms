@@ -774,4 +774,15 @@ return [
     'groups.deleted' => 'ลบกลุ่มโครงงานแล้ว',
     'rule.group_delete_approved' => 'ลบไม่ได้ เพราะกลุ่มได้รับอนุมัติแล้ว',
     'rule.group_delete_advisor' => 'ลบไม่ได้ เพราะกลุ่มมีอาจารย์ที่ปรึกษาที่อนุมัติแล้ว',
+
+    'groups.admin_create' => 'สร้างกลุ่มโครงงานให้นิสิต',
+    'groups.admin_create_help' => 'กรอกรหัสนิสิต :min - :max คน (รวม Group Leader) สมาชิกเข้ากลุ่มทันทีโดยไม่ต้องตอบรับคำเชิญ และกลุ่มได้รับการอนุมัติทันที ถ้าเลือกอาจารย์ที่ปรึกษา กลุ่มจะพร้อมเสนอหัวข้อได้เลย',
+    'groups.leader_code' => 'รหัสนิสิต Group Leader',
+    'groups.member_code' => 'รหัสนิสิตสมาชิกคนที่ :n',
+    'groups.admin_advisor_optional' => 'อาจารย์ที่ปรึกษา (ไม่บังคับ)',
+    'groups.no_advisor_yet' => '-- ยังไม่กำหนด (นิสิตขอเองภายหลัง) --',
+    'groups.admin_create_submit' => 'สร้างกลุ่มและอนุมัติ',
+    'groups.admin_created' => 'สร้างกลุ่มโครงงานให้นิสิตแล้ว',
+    'rule.student_not_found_code' => 'ไม่พบรหัสนิสิต :code ในระบบ',
+    'rule.already_in_group_code' => 'นิสิตรหัส :code มีกลุ่มอยู่แล้ว',
 ];

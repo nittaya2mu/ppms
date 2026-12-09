@@ -44,7 +44,9 @@ final class GroupController extends Controller
             (int) $request->query('page', 1)
         );
         $requests = GroupService::advisorRequests((int) $offering['id'], $this->role() === 'advisor' ? $this->userId() : null);
-        return $this->view('groups/index', $result + ['q' => (string) $request->query('q', ''), 'status' => (string) $request->query('status', ''), 'offering' => $offering, 'advisorRequests' => $requests]);
+        return $this->view('groups/index', $result + ['q' => (string) $request->query('q', ''), 'status' => (string) $request->query('status', ''), 'offering' => $offering, 'advisorRequests' => $requests,
+            'advisorChoices' => $this->role() === 'admin' ? GroupService::advisorChoices() : [],
+            'maxMembers' => SettingsService::int('group.max_members', 3), 'minMembers' => SettingsService::int('group.min_members', 2)]);
     }
 
     public function showPage(Request $request): Response
@@ -79,6 +81,20 @@ final class GroupController extends Controller
     {
         $studentId = AccessPolicy::studentId() ?? throw HttpException::forbidden();
         return $this->attempt($r, '/groups', fn () => GroupService::create($studentId, $this->userId(), (int) $this->offering()['id'], (string) $r->input('group_name')), __('groups.created'));
+    }
+
+    /** Admin creates a group for students (registered and approved at once). */
+    public function adminStore(Request $r): Response
+    {
+        $all = $r->all();
+        $members = array_map('strval', (array) ($all['member_codes'] ?? []));
+        $advisor = (int) ($all['advisor_id'] ?? 0);
+        $gid = null;
+        $response = $this->attempt($r, '/groups', function () use ($r, $members, $advisor, &$gid) {
+            $gid = GroupService::adminCreate((int) $this->offering()['id'], $this->userId(), (string) $r->input('group_name'),
+                (string) $r->input('leader_code'), $members, $advisor > 0 ? $advisor : null);
+        }, __('groups.admin_created'));
+        return $gid ? $this->redirect('/groups/' . $gid) : $response;
     }
 
     public function rename(Request $r): Response

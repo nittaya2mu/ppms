@@ -516,6 +516,66 @@ final class GroupService
     }
 
     /** Membership change after registration: admin only, with a reason (Section 4 BR-4, BR-5). */
+    /**
+     * The course administrator creates a group for students: members join directly (no invitations),
+     * the group is registered and approved at once, and an advisor may be assigned in the same step.
+     * @param string[] $memberCodes student codes of the other members (the leader is not repeated)
+     */
+    public static function adminCreate(int $offeringId, int $adminId, string $name, string $leaderCode, array $memberCodes, ?int $advisorId): int
+    {
+        $db = Database::connection();
+        $codes = array_values(array_unique(array_filter(array_map('trim', array_merge([$leaderCode], $memberCodes)), fn ($c) => $c !== '')));
+        if (trim($leaderCode) === '') {
+            throw new RuleViolation('required_fields', 'The leader is required');
+        }
+        $min = SettingsService::int('group.min_members', 2);
+        $max = SettingsService::int('group.max_members', 3);
+        if (count($codes) < $min || count($codes) > $max) {
+            throw new RuleViolation('group_size', "Group must have $min-$max members");
+        }
+        $students = [];
+        foreach ($codes as $code) {
+            $st = $db->fetch(
+                'SELECT s.* FROM students s JOIN users u ON u.id = s.user_id WHERE s.student_code = :c AND s.deleted_at IS NULL AND u.is_active = 1 AND u.deleted_at IS NULL',
+                ['c' => $code]
+            );
+            if ($st === null) {
+                throw new RuleViolation('student_not_found_code', "Student $code not found", ['code' => $code]);
+            }
+            if (self::forStudent((int) $st['id'], $offeringId) !== null) {
+                throw new RuleViolation('already_in_group_code', "Student $code already has a group", ['code' => $code]);
+            }
+            $students[] = $st;
+        }
+        if ($advisorId !== null) {
+            self::assertAdvisorRole($advisorId);
+        }
+        return $db->transaction(function (Database $db) use ($offeringId, $adminId, $name, $students, $advisorId) {
+            $leader = array_shift($students);
+            $gid = self::create((int) $leader['id'], $adminId, $offeringId, $name);
+            foreach ($students as $st) {
+                $db->insert('project_members', ['group_id' => $gid, 'student_id' => (int) $st['id'], 'offering_id' => $offeringId,
+                    'member_role' => 'member', 'status' => 'active', 'joined_at' => date('Y-m-d H:i:s')]);
+                $db->insert('group_member_histories', ['group_id' => $gid, 'student_id' => (int) $st['id'], 'action' => 'added',
+                    'reason' => 'ผู้ดูแลระบบสร้างกลุ่มให้', 'requested_by' => $adminId, 'approved_by' => $adminId]);
+            }
+            // Invitations the students still had from other groups are closed.
+            foreach (array_merge([$leader], $students) as $st) {
+                $db->query("UPDATE project_members SET status = 'declined' WHERE student_id = :s AND offering_id = :o AND status = 'invited'",
+                    ['s' => (int) $st['id'], 'o' => $offeringId]);
+            }
+            (new WorkflowEngine(Workflows::group()))->apply($gid, 'submit', 'admin', $adminId, 'สร้างโดยผู้ดูแลระบบ', ['registered_at' => date('Y-m-d H:i:s')]);
+            self::verify($gid, $adminId);
+            if ($advisorId !== null) {
+                self::assignAdvisor($gid, $advisorId, $adminId);
+            }
+            AuditLogger::log('group.created_by_admin', 'group', $gid, null, ['students' => array_map(fn ($s) => $s['student_code'], array_merge([$leader], $students)), 'advisor_id' => $advisorId], userId: $adminId);
+            NotificationService::notify(self::memberUserIds($gid), 'group.created_by_admin', 'ผู้ดูแลระบบสร้างกลุ่มโครงงานให้แล้ว',
+                'ตรวจสอบรายละเอียดกลุ่มของท่านได้ที่เมนูกลุ่มโครงงาน', '/groups', 'group', $gid);
+            return $gid;
+        });
+    }
+
     public static function adminAddMember(int $groupId, string $studentCode, int $adminId, string $reason): void
     {
         $group = self::find($groupId) ?? throw new RuleViolation('group_missing', 'Group not found');
