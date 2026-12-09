@@ -32,6 +32,12 @@ final class Database
             PDO::ATTR_STRINGIFY_FETCHES  => false,
         ]);
         $this->pdo->exec("SET time_zone = '+07:00'");
+        // Fail fast instead of waiting 50 s on a lock (shared hosts cut requests off with HTTP 504).
+        try {
+            $this->pdo->exec('SET SESSION innodb_lock_wait_timeout = 10');
+        } catch (\PDOException) {
+            // not permitted on some hosts: keep the server default
+        }
     }
 
     public static function connection(): self

@@ -104,12 +104,32 @@ final class GroupService
             throw new RuleViolation('already_in_group', 'Student already belongs to an active group');
         }
         $db = Database::connection();
-        return $db->transaction(function (Database $db) use ($studentId, $userId, $offeringId, $name) {
-            $offering = $db->fetch(
-                'SELECT y.year_be, s.term_no FROM course_offerings o JOIN semesters s ON s.id = o.semester_id
-                   JOIN academic_years y ON y.id = s.academic_year_id WHERE o.id = :o FOR UPDATE',
-                ['o' => $offeringId]
-            );
+        $offering = $db->fetch(
+            'SELECT y.year_be, s.term_no FROM course_offerings o JOIN semesters s ON s.id = o.semester_id
+               JOIN academic_years y ON y.id = s.academic_year_id WHERE o.id = :o',
+            ['o' => $offeringId]
+        ) ?? throw new RuleViolation('invalid', 'Course offering not found');
+        // No table lock: if two students take the same code at the same moment, the unique key
+        // rejects one insert and that request simply retries with the next number.
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return self::insertGroup($db, $offering, $studentId, $userId, $offeringId, $name);
+            } catch (\PDOException $e) {
+                $duplicateCode = ($e->errorInfo[1] ?? null) === 1062 && str_contains($e->getMessage(), 'uq_groups_offering_code');
+                if (!$duplicateCode || $attempt >= 5) {
+                    throw $e;
+                }
+                usleep(random_int(50, 250) * 1000);
+            }
+        }
+    }
+
+    private static function insertGroup(Database $db, array $offering, int $studentId, int $userId, int $offeringId, string $name): int
+    {
+        return $db->transaction(function (Database $db) use ($offering, $studentId, $userId, $offeringId, $name) {
+            if (self::forStudent($studentId, $offeringId) !== null) {
+                throw new RuleViolation('already_in_group', 'Student already belongs to an active group');
+            }
             $code = self::nextGroupCode($db, (int) $offering['year_be'], (int) $offering['term_no']);
             $gid = $db->insert('project_groups', [
                 'offering_id' => $offeringId, 'group_code' => $code, 'group_name' => $name,

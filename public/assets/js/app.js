@@ -147,4 +147,36 @@
             });
         });
     }
+
+    // Prevent double submission: once a form is sent, keep the clicked button's value and
+    // disable the submit buttons so a slow server is not hit again by repeated clicks.
+    document.addEventListener('submit', function (event) {
+        if (event.defaultPrevented) { return; }
+        const form = event.target;
+        if (form.method.toLowerCase() !== 'post') { return; }
+        if (form.dataset.submitting === '1') { event.preventDefault(); return; }
+        form.dataset.submitting = '1';
+        const submitter = event.submitter;
+        if (submitter && submitter.name) {
+            const keep = document.createElement('input');
+            keep.type = 'hidden';
+            keep.name = submitter.name;
+            keep.value = submitter.value;
+            form.appendChild(keep);
+        }
+        setTimeout(function () {
+            form.querySelectorAll('button[type=submit], button:not([type]), input[type=submit]').forEach(function (b) {
+                b.disabled = true;
+                if (b === submitter) {
+                    b.insertAdjacentHTML('afterbegin', '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>');
+                }
+            });
+        }, 0);
+        // Let the user retry if the page is still here after a long wait (e.g. a 504 from the host).
+        setTimeout(function () {
+            form.dataset.submitting = '';
+            form.querySelectorAll('button, input[type=submit]').forEach(function (b) { b.disabled = false; });
+            form.querySelectorAll('.spinner-border').forEach(function (sp) { sp.remove(); });
+        }, 30000);
+    });
 })();
