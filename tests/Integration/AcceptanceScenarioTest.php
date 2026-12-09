@@ -485,6 +485,37 @@ final class AcceptanceScenarioTest extends DatabaseTestCase
         $this->assertThrows(RuleViolation::class, fn () => GroupService::revokeAdvisor($gid, self::ADMIN, 'เปลี่ยนอาจารย์'), 'evaluation');
     }
 
+    /** Phase 3-4: a group can be deleted only before approval and before an advisor is approved. */
+    public function testDeleteGroupBeforeApproval(): void
+    {
+        $gid = GroupService::create(1, 201, 1, 'ทีมที่จะลบ');
+        GroupService::invite($gid, '6510000002', 201);
+        GroupService::respond((int) $this->db->value('SELECT id FROM project_members WHERE group_id = :g AND student_id = 2', ['g' => $gid]), 2, true, 202);
+        GroupService::submit($gid, 201);                  // submitted, not yet approved
+        $this->assertThrows(RuleViolation::class, fn () => GroupService::deleteGroup($gid, 202, false, null), 'leader');   // members cannot
+        $this->assertThrows(RuleViolation::class, fn () => GroupService::deleteGroup($gid, self::ADMIN, true, ''), 'reason');
+        GroupService::deleteGroup($gid, 201, false, null);
+        $this->assertTrue(GroupService::find($gid) === null, 'deleted group is hidden');
+        $this->assertTrue(GroupService::forStudent(2, 1) === null, 'members are free again');
+        $g2 = GroupService::create(2, 202, 1, 'ทีมใหม่');   // a former member creates a new group
+        $this->assertTrue($g2 > $gid);
+        // A draft group with a pending invitation, deleted by the administrator.
+        GroupService::invite($g2, '6510000003', 202);
+        $this->assertSame(1, count(GroupService::invitations(3, 1)));
+        GroupService::deleteGroup($g2, self::ADMIN, true, 'สร้างซ้ำ');
+        $this->assertSame(0, count(GroupService::invitations(3, 1)));
+        $this->assertSame(2, (int) $this->db->value("SELECT COUNT(*) FROM audit_logs WHERE action = 'group.deleted'"));
+
+        // Approved (verified) groups and groups with an approved advisor cannot be deleted.
+        $g3 = GroupService::create(5, 205, 1, 'ทีมที่อนุมัติแล้ว');
+        GroupService::invite($g3, '6510000006', 205);
+        GroupService::respond((int) $this->db->value('SELECT id FROM project_members WHERE group_id = :g AND student_id = 6', ['g' => $g3]), 6, true, 206);
+        GroupService::submit($g3, 205);
+        GroupService::verify($g3, self::ADMIN);
+        $this->assertThrows(RuleViolation::class, fn () => GroupService::deleteGroup($g3, 205, false, null), 'deleted');
+        $this->assertThrows(RuleViolation::class, fn () => GroupService::deleteGroup($g3, self::ADMIN, true, 'ทดสอบ'), 'deleted');
+    }
+
     public function testGroupRules(): void
     {
         $gid = GroupService::create(1, 201, 1, 'ทีม A');

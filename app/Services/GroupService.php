@@ -425,6 +425,62 @@ final class GroupService
         });
     }
 
+    /** Why a group cannot be deleted (null = it can): only before approval and without an approved advisor. */
+    public static function deleteBlocker(array $group): ?string
+    {
+        if (!in_array($group['status'], ['draft', 'submitted'], true)) {
+            return 'group_delete_approved';
+        }
+        if (self::advisorAssigned((int) $group['id']) !== null) {
+            return 'group_delete_advisor';
+        }
+        return null;
+    }
+
+    /**
+     * Deletes a group that is not yet approved (draft / submitted) and has no approved advisor.
+     * The group leader or the course administrator (reason required) may do it. Soft delete: the
+     * row and its history stay for the audit trail; members become free to join or create a group.
+     */
+    public static function deleteGroup(int $groupId, int $userId, bool $asAdmin, ?string $reason): void
+    {
+        $group = self::find($groupId) ?? throw new RuleViolation('group_missing', 'Group not found');
+        if (!$asAdmin && !AccessPolicy::isLeader($groupId, $userId)) {
+            throw new RuleViolation('not_leader', 'Only the group leader can delete the group');
+        }
+        $reason = trim((string) $reason);
+        if ($asAdmin && $reason === '') {
+            throw new RuleViolation('reason_required', 'A reason is required');
+        }
+        if ($b = self::deleteBlocker($group)) {
+            throw new RuleViolation($b, 'This group can no longer be deleted');
+        }
+        $db = Database::connection();
+        $db->transaction(function (Database $db) use ($group, $groupId, $userId, $reason, $asAdmin) {
+            $members = $db->fetchAll("SELECT * FROM project_members WHERE group_id = :g AND status IN ('active','invited')", ['g' => $groupId]);
+            $userIds = self::memberUserIds($groupId);
+            foreach ($members as $m) {
+                $db->update('project_members', $m['status'] === 'active'
+                    ? ['status' => 'removed', 'left_at' => date('Y-m-d H:i:s')]
+                    : ['status' => 'declined'], 'id = :id', ['id' => (int) $m['id']]);
+                if ($m['status'] === 'active') {
+                    $db->insert('group_member_histories', ['group_id' => $groupId, 'student_id' => (int) $m['student_id'], 'action' => 'removed',
+                        'reason' => 'ลบกลุ่ม' . ($reason !== '' ? ': ' . $reason : ''), 'requested_by' => $userId, 'approved_by' => $asAdmin ? $userId : null]);
+                }
+            }
+            $advisors = array_map('intval', array_column($db->fetchAll("SELECT advisor_id FROM project_advisors WHERE group_id = :g AND status IN ('requested','accepted')", ['g' => $groupId]), 'advisor_id'));
+            $db->query("UPDATE project_advisors SET status = 'declined', ended_at = NOW(), note = 'กลุ่มถูกลบ' WHERE group_id = :g AND status IN ('requested','accepted')", ['g' => $groupId]);
+            $db->update('project_groups', ['deleted_at' => date('Y-m-d H:i:s')], 'id = :id', ['id' => $groupId]);
+            $db->insert('status_histories', ['entity_type' => 'group', 'entity_id' => $groupId, 'from_status' => $group['status'], 'to_status' => $group['status'],
+                'reason' => 'deleted' . ($reason !== '' ? ': ' . $reason : ''), 'changed_by' => $userId]);
+            AuditLogger::log('group.deleted', 'group', $groupId, ['group_code' => $group['group_code'], 'status' => $group['status']], null, $reason ?: null, $userId);
+            $others = array_values(array_diff($userIds, [$userId]));
+            $msg = "กลุ่ม {$group['group_code']} {$group['group_name']} ถูกลบ" . ($reason !== '' ? ": $reason" : '');
+            NotificationService::notify($others, 'group.deleted', 'กลุ่มโครงงานถูกลบ', $msg . ' (สร้างหรือเข้าร่วมกลุ่มใหม่ได้)', '/groups', 'group', $groupId);
+            NotificationService::notify($advisors, 'group.deleted', 'กลุ่มที่ขอท่านเป็นที่ปรึกษาถูกลบ', $msg, '/groups', 'group', $groupId);
+        });
+    }
+
     /**
      * The course administrator cancels the advisor approval (reason required, audited).
      * An active group returns to Verified and needs a new advisor before topic work continues.

@@ -161,12 +161,12 @@ final class ReportService
         if (str_contains($def['sql'], ':o2')) {
             $params += ['o2' => $offeringId, 'o3' => $offeringId, 'o4' => $offeringId];
         }
-        $scope = '1 = 1';
+        $scope = 'g.deleted_at IS NULL';   // deleted (draft) groups never appear in reports
         if ($role === 'advisor') {
             $count = substr_count($def['sql'], '{scope}');
             $parts = [];
             for ($i = 0; $i < $count; $i++) {
-                $parts[] = "EXISTS (SELECT 1 FROM project_advisors rpa WHERE rpa.group_id = g.id AND rpa.advisor_id = :adv$i AND rpa.status = 'assigned')";
+                $parts[] = "g.deleted_at IS NULL AND EXISTS (SELECT 1 FROM project_advisors rpa WHERE rpa.group_id = g.id AND rpa.advisor_id = :adv$i AND rpa.status = 'assigned')";
                 $params["adv$i"] = $userId;
             }
             $sql = $def['sql'];

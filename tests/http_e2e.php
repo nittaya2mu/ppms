@@ -129,9 +129,16 @@ $c2 = login($base, 'committee2');
 
 $s1->get('/groups');
 $s1->ok('open group start page');
+$s1->post('/groups', ['group_name' => 'กลุ่มที่จะลบ']);
+$delId = (int) $q('SELECT id FROM project_groups ORDER BY id DESC LIMIT 1');
+check(str_contains($s1->body, 'ลบกลุ่มโครงงาน'), 'leader sees delete option on a draft group');
+$s1->post("/groups/$delId/delete");
+$s1->ok('leader deletes draft group');
+check($q('SELECT deleted_at FROM project_groups WHERE id = ?', [$delId]) !== null, 'group soft-deleted');
+$s1->get('/groups');
 $s1->post('/groups', ['group_name' => 'ทีมทดสอบ HTTP']);
 $s1->ok('create group');
-$gid = (int) $q('SELECT id FROM project_groups ORDER BY id DESC LIMIT 1');
+$gid = (int) $q('SELECT id FROM project_groups WHERE deleted_at IS NULL ORDER BY id DESC LIMIT 1');
 check($gid > 0, "group created id=$gid");
 
 $s1->post("/groups/$gid/invite", ['student_code' => '6510000002']);
@@ -150,6 +157,7 @@ $s1->ok('request advisor');
 
 $admin->get("/groups/$gid");
 $admin->ok('admin opens group');
+check(str_contains($admin->body, 'ลบกลุ่มโครงงาน'), 'admin can delete a submitted group');
 $admin->post("/groups/$gid/verify");
 $admin->ok('admin verifies group');
 $admin->post("/groups/$gid/advisor", ['advisor_id' => 101, 'reason' => '']);

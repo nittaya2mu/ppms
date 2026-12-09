@@ -47,6 +47,7 @@ $router->group('', ['auth', 'password'], function (Router $r) {
     $r->get('/groups', [GroupController::class, 'index']);
     $r->get('/groups/{id}', [GroupController::class, 'showPage']);
     $r->post('/groups/{id}/advisor-response', [GroupController::class, 'respondAdvisor'], ['role:advisor', 'csrf']);
+    $r->post('/groups/{id}/delete', [GroupController::class, 'destroy'], ['role:student,admin', 'csrf']);
     $r->group('', ['role:student', 'csrf'], function (Router $r) {
         $r->post('/groups', [GroupController::class, 'store']);
         $r->post('/groups/invitations/{member}', [GroupController::class, 'respond']);

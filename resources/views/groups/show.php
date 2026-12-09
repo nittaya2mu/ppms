@@ -187,6 +187,18 @@ $base = '/groups/' . (int) $group['id'];
             </div></div>
         <?php endif; ?>
 
+        <?php if (($isLeader || $isAdmin) && \App\Services\GroupService::deleteBlocker($group) === null): ?>
+            <div class="card border-danger mb-3"><div class="card-body">
+                <h2 class="h6 text-danger"><i class="bi bi-trash"></i> <?= e(__('groups.delete')) ?></h2>
+                <p class="small text-secondary mb-2"><?= e(__('groups.delete_help')) ?></p>
+                <form method="post" action="<?= e(url("$base/delete")) ?>" data-confirm="<?= e(__('groups.delete_confirm', ['code' => $group['group_code']])) ?>">
+                    <?= csrf_field() ?>
+                    <?php if ($isAdmin): ?><input class="form-control form-control-sm mb-2" name="reason" required placeholder="<?= e(__('groups.delete_reason')) ?>"><?php endif; ?>
+                    <button class="btn btn-sm btn-outline-danger w-100"><i class="bi bi-trash"></i> <?= e(__('groups.delete')) ?></button>
+                </form>
+            </div></div>
+        <?php endif; ?>
+
         <?php if ($group['project_id']): ?>
             <div class="card"><div class="card-body">
                 <h2 class="h6"><?= e(__('menu.topics')) ?></h2>

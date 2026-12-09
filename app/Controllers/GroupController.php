@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\Session;
 use App\Core\Auth;
 use App\Core\HttpException;
 use App\Core\Request;
@@ -116,6 +117,23 @@ final class GroupController extends Controller
     {
         $gid = $this->leaderGroup($r);
         return $this->attempt($r, '/groups', fn () => GroupService::requestAdvisor($gid, (int) $r->input('advisor_id'), $this->userId()), __('groups.advisor_requested'));
+    }
+
+    /** Leader or admin deletes a group that is not yet approved and has no approved advisor. */
+    public function destroy(Request $r): Response
+    {
+        $gid = $this->id($r);
+        $asAdmin = $this->role() === 'admin';
+        if (!$asAdmin && $this->role() !== 'student') {
+            throw HttpException::forbidden();
+        }
+        try {
+            GroupService::deleteGroup($gid, $this->userId(), $asAdmin, (string) $r->input('reason'));
+        } catch (RuleViolation $e) {
+            return $this->attempt($r, "/groups/$gid", fn () => throw $e);
+        }
+        Session::flash('success', __('groups.deleted'));
+        return $this->redirect('/groups');
     }
 
     /** Admin cancels the advisor approval. */
